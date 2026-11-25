@@ -6,7 +6,7 @@ It shows AI/LLM engineering: agents and tool use, cost-aware tooling, and evalua
 
 ## Run it
 
-Needs Python 3.12.
+Needs Python 3.12 or newer.
 
 ```bash
 python3.12 -m venv .venv && . .venv/bin/activate
@@ -37,6 +37,10 @@ I changed the code to be wrong, confirmed the intended test failed, and restored
 | Schema validation skipped | `tests/test_tools.py::test_invalid_arguments_rejected_before_handler_runs`, plus two more |
 | Retry backoff cap removed | `tests/test_retry.py::test_backoff_delay_is_capped` (delay reached 1024.0 instead of 8.0) |
 | Wrapper stops neutralising `</tool_result>` | three tests in `tests/test_injection.py`, including the two payloads that try to close the wrapper |
+
+### Independent re-check
+
+On 2026-11-25 the repository was cloned fresh onto a second machine (Linux, CPython 3.12.12 from uv), where `ruff check`, `ruff format --check`, `mypy` (strict) and `pytest` (70 tests) all passed and the offline demo ran. Three of the breaks above (budget guard, backoff cap, tool-result wrapper) were repeated there and each failed the same tests.
 
 ## Limits
 
