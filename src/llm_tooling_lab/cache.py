@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import threading
+import time
 from dataclasses import dataclass, replace
 
 from llm_tooling_lab.canonical import request_json
@@ -45,6 +46,7 @@ class CachingClient:
         key = canonical_key(request)
         with self._guard:
             lock = self._locks.setdefault(key, threading.Lock())
+        deadline = time.monotonic() + timeout
         if not lock.acquire(timeout=timeout):
             raise ModelTimeout(f"timed out after {timeout}s waiting for the same request in flight")
         try:
@@ -53,7 +55,11 @@ class CachingClient:
                 with self._guard:
                     self.stats.hits += 1
                 return replace(stored, cached=True)
-            response = self._inner.complete(request, timeout=timeout)
+            # Time spent waiting for the lock comes out of the caller's allowance.
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise ModelTimeout(f"timed out after {timeout}s waiting for the same request")
+            response = self._inner.complete(request, timeout=remaining)
             self._store[key] = response
             with self._guard:
                 self.stats.misses += 1

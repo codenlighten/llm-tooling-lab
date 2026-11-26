@@ -141,7 +141,7 @@ class Agent:
                 return finish(StopReason.MODEL_ERROR, "", f"{type(exc).__name__}: {exc}", turn - 1)
             tracker.record(cfg.model, response.usage, cached=response.cached)
             messages.append(Message("assistant", response.text, response.tool_calls))
-            if response.incomplete:
+            if response.incomplete is not None:
                 # Half an answer is not an answer, and half-written tool calls must not run.
                 return finish(
                     StopReason.INCOMPLETE,

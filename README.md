@@ -41,7 +41,9 @@ An independent AI review of the source (2026-11-26) found six faults that the fi
 | A result such as `{1: ..., "a": ...}` crashed the run; `NaN` went out as invalid JSON | Encoded strictly inside the guarded call |
 | Two threads asking the same thing both called, and paid for, the model | One call per key; others wait, within their timeout |
 
-With these, 94 tests pass (three runs on a second Linux machine), and 13 deliberate breaks of the new code were each caught.
+A second review of the fixes found more: a caller waiting for another's request could then spend its whole timeout again; tool calls ran when the provider gave no finish reason; and the concurrency test could pass without the lock. The wait now comes out of the timeout, tool calls need a stated finished reason, and the test waits until the second caller is known to be blocked.
+
+With these, 100 tests pass (three runs on a second Linux machine), and deliberate breaks of the new code were each caught: 13 after the first round and 5 more after the second.
 
 ## Deliberate breaks of the first version
 

@@ -67,8 +67,15 @@ def build_payload(request: Request) -> JsonObject:
 
 
 # Anything else (such as "length" or "content_filter") means the reply was cut off or withheld.
-# Some compatible servers send no reason at all; that is taken as finished.
+# Some compatible servers send no reason at all. A text reply is then taken as finished, but tool
+# calls are not run unless the provider says the reply is complete.
 _FINISHED = (None, "stop", "tool_calls", "function_call")
+
+
+def _incomplete(reason: object, has_calls: bool) -> str | None:
+    if reason is None and has_calls:
+        return "no finish reason given for tool calls"
+    return None if reason in _FINISHED else str(reason)
 
 
 def parse_response(body: Mapping[str, Any]) -> ModelResponse:
@@ -87,7 +94,7 @@ def parse_response(body: Mapping[str, Any]) -> ModelResponse:
             tuple(calls),
             usage,
             str(body.get("model", "")),
-            incomplete=None if reason in _FINISHED else str(reason),
+            incomplete=_incomplete(reason, bool(calls)),
         )
     except (KeyError, IndexError, TypeError, ValueError) as exc:
         raise ModelError(f"unexpected response shape from provider: {exc!r}") from exc

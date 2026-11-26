@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import threading
+import time
 from dataclasses import replace
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -20,11 +22,13 @@ from llm_tooling_lab import (
     text_reply,
     tool_reply,
 )
+from llm_tooling_lab import cache as cache_module
 from llm_tooling_lab.adapters import anthropic, openai_compat
-from llm_tooling_lab.types import ModelTimeout
+from llm_tooling_lab.types import ModelError, ModelTimeout
 from tests.helpers import make_agent
 
 ANY = {"type": "object"}
+REAL_LOCK = threading.Lock
 
 
 def registry(handler: Any, **options: Any) -> ToolRegistry:
@@ -158,17 +162,110 @@ def start(cache: CachingClient, text: str) -> threading.Thread:
     return thread
 
 
-def test_the_same_request_asked_twice_at_once_calls_the_model_once() -> None:
+class WatchedLock:
+    """A real lock that says when somebody has to wait for it."""
+
+    contended = threading.Event()
+
+    def __init__(self) -> None:
+        self._lock = REAL_LOCK()
+
+    def acquire(self, blocking: bool = True, timeout: float = -1) -> bool:
+        if self._lock.locked():
+            WatchedLock.contended.set()
+        return self._lock.acquire(blocking, timeout)
+
+    def release(self) -> None:
+        self._lock.release()
+
+    def __enter__(self) -> bool:
+        return self.acquire()
+
+    def __exit__(self, *_: object) -> None:
+        self.release()
+
+
+def test_the_same_request_asked_twice_at_once_calls_the_model_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     gate = Gate()
+    WatchedLock.contended.clear()
+    monkeypatch.setattr(cache_module, "threading", SimpleNamespace(Lock=WatchedLock))
     cache = CachingClient(gate)
-    first = start(cache, "same")
+    answers: list[str] = []
+
+    def ask_and_keep() -> None:
+        answers.append(cache.complete(ask("same"), timeout=5).text)
+
+    first = threading.Thread(target=ask_and_keep)
+    first.start()
     assert gate.entered.acquire(timeout=5)
-    second = start(cache, "same")
-    assert not gate.entered.acquire(timeout=0.3)
+    second = threading.Thread(target=ask_and_keep)
+    second.start()
+    # Do not release the first call until the second is known to be waiting behind it.
+    assert WatchedLock.contended.wait(5)
     gate.release.set()
     first.join(5)
     second.join(5)
+    assert answers == ["answer", "answer"]
     assert (gate.calls, cache.stats.hits, cache.stats.misses) == (1, 1, 1)
+
+
+def test_time_spent_waiting_comes_out_of_the_timeout_given_to_the_model() -> None:
+    given: list[float] = []
+    entered = threading.Event()
+
+    class FailsSlowlyOnce:
+        def complete(self, request: Request, *, timeout: float) -> ModelResponse:
+            given.append(timeout)
+            if len(given) == 1:
+                entered.set()
+                time.sleep(0.4)
+                raise ModelError("first call failed")
+            return text_reply("answer")
+
+    cache = CachingClient(FailsSlowlyOnce())
+    failures: list[Exception] = []
+
+    def first() -> None:
+        try:
+            cache.complete(ask("same"), timeout=5)
+        except ModelError as exc:
+            failures.append(exc)
+
+    thread = threading.Thread(target=first)
+    thread.start()
+    assert entered.wait(5)
+    assert cache.complete(ask("same"), timeout=2).text == "answer"
+    thread.join(5)
+    assert len(failures) == 1
+    assert 0 < given[1] <= 1.75
+
+
+@pytest.mark.parametrize("body", [openai_body(None), openai_body("")])
+def test_openai_tool_calls_run_only_when_the_reply_is_known_to_be_finished(
+    body: dict[str, Any],
+) -> None:
+    body["choices"][0]["message"]["tool_calls"] = [
+        {"id": "1", "function": {"name": "t", "arguments": "{}"}}
+    ]
+    assert openai_compat.parse_response(body).incomplete is not None
+
+
+@pytest.mark.parametrize("reason", [None, ""])
+def test_anthropic_tool_calls_run_only_when_the_reply_is_known_to_be_finished(
+    reason: str | None,
+) -> None:
+    body = anthropic_body(reason)
+    body["content"].append({"type": "tool_use", "id": "1", "name": "t", "input": {}})
+    assert anthropic.parse_response(body).incomplete is not None
+
+
+def test_an_empty_reason_still_stops_the_agent() -> None:
+    ran: list[object] = []
+    model = FakeModel([replace(tool_reply("t", {}), incomplete="")])
+    result = make_agent(model, registry=registry(ran.append, requires_approval=False)).run("go")
+    assert result.stop_reason is StopReason.INCOMPLETE and ran == []
 
 
 def test_different_requests_do_not_wait_for_each_other() -> None:

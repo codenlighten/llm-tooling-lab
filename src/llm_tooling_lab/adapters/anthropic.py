@@ -68,6 +68,12 @@ def build_payload(request: Request) -> JsonObject:
 _FINISHED = (None, "end_turn", "tool_use", "stop_sequence")
 
 
+def _incomplete(reason: object, has_calls: bool) -> str | None:
+    if reason is None and has_calls:
+        return "no stop reason given for tool calls"
+    return None if reason in _FINISHED else str(reason)
+
+
 def parse_response(body: Mapping[str, Any]) -> ModelResponse:
     try:
         blocks = body["content"]
@@ -84,7 +90,7 @@ def parse_response(body: Mapping[str, Any]) -> ModelResponse:
             calls,
             usage,
             str(body.get("model", "")),
-            incomplete=None if reason in _FINISHED else str(reason),
+            incomplete=_incomplete(reason, bool(calls)),
         )
     except (KeyError, TypeError, ValueError) as exc:
         raise ModelError(f"unexpected response shape from provider: {exc!r}") from exc
