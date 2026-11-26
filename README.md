@@ -1,5 +1,7 @@
 # llm-tooling-lab
 
+[![CI](https://github.com/codenlighten/llm-tooling-lab/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/codenlighten/llm-tooling-lab/actions/workflows/ci.yml)
+
 A small typed Python library for tool-using LLM agents: a validated tool registry, an agent loop with cost and time limits, a response cache, an evaluation harness and prompt-injection hygiene. All of it runs and is tested offline with a scripted fake model, so it needs no API keys and no network.
 
 It shows AI/LLM engineering: agents and tool use, cost-aware tooling, and evaluation.
