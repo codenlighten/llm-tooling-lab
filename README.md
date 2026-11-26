@@ -11,7 +11,7 @@ It shows AI/LLM engineering: agents and tool use, cost-aware tooling, and evalua
 Needs Python 3.12 or newer.
 
 ```bash
-python3.12 -m venv .venv && . .venv/bin/activate
+python3 -m venv .venv && . .venv/bin/activate
 pip install -e ".[dev]"
 pytest && python -m examples.demo
 ```
