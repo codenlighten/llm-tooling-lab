@@ -73,6 +73,8 @@ class ModelResponse:
     usage: Usage = Usage()
     model: str = ""
     cached: bool = False
+    incomplete: str | None = None
+    """The provider's reason when the reply was cut off or withheld; None for a finished reply."""
 
 
 class ModelClient(Protocol):

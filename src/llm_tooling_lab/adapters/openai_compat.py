@@ -66,6 +66,11 @@ def build_payload(request: Request) -> JsonObject:
     return payload
 
 
+# Anything else (such as "length" or "content_filter") means the reply was cut off or withheld.
+# Some compatible servers send no reason at all; that is taken as finished.
+_FINISHED = (None, "stop", "tool_calls", "function_call")
+
+
 def parse_response(body: Mapping[str, Any]) -> ModelResponse:
     try:
         msg = body["choices"][0]["message"]
@@ -76,8 +81,13 @@ def parse_response(body: Mapping[str, Any]) -> ModelResponse:
                 raise ValueError("tool arguments must be a JSON object")
             calls.append(ToolCall(c["id"], c["function"]["name"], args))
         usage = Usage(int(body["usage"]["prompt_tokens"]), int(body["usage"]["completion_tokens"]))
+        reason = body["choices"][0].get("finish_reason")
         return ModelResponse(
-            msg.get("content") or "", tuple(calls), usage, str(body.get("model", ""))
+            msg.get("content") or "",
+            tuple(calls),
+            usage,
+            str(body.get("model", "")),
+            incomplete=None if reason in _FINISHED else str(reason),
         )
     except (KeyError, IndexError, TypeError, ValueError) as exc:
         raise ModelError(f"unexpected response shape from provider: {exc!r}") from exc

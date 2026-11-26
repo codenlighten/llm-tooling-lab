@@ -64,6 +64,10 @@ def build_payload(request: Request) -> JsonObject:
     return payload
 
 
+# Anything else (such as "max_tokens", "refusal" or "pause_turn") is not a finished reply.
+_FINISHED = (None, "end_turn", "tool_use", "stop_sequence")
+
+
 def parse_response(body: Mapping[str, Any]) -> ModelResponse:
     try:
         blocks = body["content"]
@@ -74,7 +78,14 @@ def parse_response(body: Mapping[str, Any]) -> ModelResponse:
             if b["type"] == "tool_use"
         )
         usage = Usage(int(body["usage"]["input_tokens"]), int(body["usage"]["output_tokens"]))
-        return ModelResponse(text, calls, usage, str(body.get("model", "")))
+        reason = body.get("stop_reason")
+        return ModelResponse(
+            text,
+            calls,
+            usage,
+            str(body.get("model", "")),
+            incomplete=None if reason in _FINISHED else str(reason),
+        )
     except (KeyError, TypeError, ValueError) as exc:
         raise ModelError(f"unexpected response shape from provider: {exc!r}") from exc
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import re
 from collections.abc import Callable
@@ -21,16 +22,25 @@ _NAME = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 @dataclass(frozen=True)
 class ToolResult:
-    """Outcome of one tool call. `value` is JSON-serialisable when ok, `error` says what to fix."""
+    """Outcome of one tool call. `value` is JSON-serialisable when ok, `error` says what to fix.
+
+    `detail` is the text of an exception the handler raised. It is for the caller's own logs and is
+    never part of what the model sees: such messages can carry secrets.
+    """
 
     ok: bool
     value: Any = None
     error: str | None = None
+    detail: str | None = None
 
     def as_text(self) -> str:
         if self.ok:
-            return json.dumps(self.value, sort_keys=True, ensure_ascii=True)
+            return _encode(self.value)
         return f"ERROR: {self.error}"
+
+
+def _encode(value: Any) -> str:
+    return json.dumps(value, sort_keys=True, ensure_ascii=True, allow_nan=False)
 
 
 @dataclass(frozen=True)
@@ -39,7 +49,9 @@ class Tool:
     description: str
     input_schema: JsonObject
     handler: Handler
-    requires_approval: bool = False
+    requires_approval: bool = True
+    """Safe by default: the library cannot know what a handler does, so a tool runs without an
+    approval callback only if it is declared with requires_approval=False."""
 
 
 class ToolRegistry:
@@ -77,11 +89,17 @@ class ToolRegistry:
         )
         if problems:
             return ToolResult(False, error="invalid arguments: " + "; ".join(problems))
-        if tool.requires_approval and not (approve is not None and approve(name, arguments)):
+        # The approver and the handler each get their own copy: neither can change what the other
+        # sees, or rewrite the call as it stands in the conversation.
+        if tool.requires_approval and not (
+            approve is not None and approve(name, copy.deepcopy(arguments))
+        ):
             return ToolResult(False, error=f"tool {name!r} requires approval and was not approved")
         try:
-            value = tool.handler(arguments)
-            json.dumps(value)
+            value = tool.handler(copy.deepcopy(arguments))
+            _encode(value)
         except Exception as exc:
-            return ToolResult(False, error=f"tool {name!r} failed: {type(exc).__name__}: {exc}")
+            return ToolResult(
+                False, error=f"tool {name!r} failed: {type(exc).__name__}", detail=str(exc)
+            )
         return ToolResult(True, value=value)

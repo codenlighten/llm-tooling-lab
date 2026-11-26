@@ -35,6 +35,7 @@ class StopReason(StrEnum):
     BUDGET = "budget"
     TIMEOUT = "timeout"
     MODEL_ERROR = "model_error"
+    INCOMPLETE = "incomplete"
 
 
 @dataclass(frozen=True)
@@ -140,6 +141,14 @@ class Agent:
                 return finish(StopReason.MODEL_ERROR, "", f"{type(exc).__name__}: {exc}", turn - 1)
             tracker.record(cfg.model, response.usage, cached=response.cached)
             messages.append(Message("assistant", response.text, response.tool_calls))
+            if response.incomplete:
+                # Half an answer is not an answer, and half-written tool calls must not run.
+                return finish(
+                    StopReason.INCOMPLETE,
+                    response.text,
+                    f"the model's reply was not finished: {response.incomplete}",
+                    turn,
+                )
             if not response.tool_calls:
                 return finish(StopReason.FINAL, response.text, "model gave a final answer", turn)
             for call in response.tool_calls:

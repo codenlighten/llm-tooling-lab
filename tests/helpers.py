@@ -37,6 +37,7 @@ def make_registry(notes: dict[str, str] | None = None) -> ToolRegistry:
                 "additionalProperties": False,
             },
             lambda args: args["a"] + args["b"],
+            requires_approval=False,
         )
     )
     store = notes or {}
@@ -50,6 +51,7 @@ def make_registry(notes: dict[str, str] | None = None) -> ToolRegistry:
                 "required": ["id"],
             },
             lambda args: store[args["id"]],
+            requires_approval=False,
         )
     )
     reg.register(

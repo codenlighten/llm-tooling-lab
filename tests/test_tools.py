@@ -19,6 +19,7 @@ def test_invalid_arguments_rejected_before_handler_runs() -> None:
             "needs an int",
             {"type": "object", "properties": {"n": {"type": "integer"}}, "required": ["n"]},
             lambda a: called.append(a),
+            requires_approval=False,
         )
     )
     for bad in ({}, {"n": "seven"}):
@@ -46,8 +47,9 @@ def test_handler_exception_becomes_error_result() -> None:
 
 def test_non_json_result_becomes_error_result() -> None:
     reg = ToolRegistry()
-    reg.register(Tool("bad", "returns an object", {"type": "object"}, lambda a: object()))
-    assert not reg.call("bad", {}).ok
+    reg.register(Tool("bad", "returns an object", {"type": "object"}, lambda a: object(), False))
+    result = reg.call("bad", {})
+    assert not result.ok and result.error is not None and "TypeError" in result.error
 
 
 def test_approval_required_tools_denied_by_default_and_run_when_approved() -> None:

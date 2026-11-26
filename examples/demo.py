@@ -58,6 +58,7 @@ def build_registry() -> ToolRegistry:
                 "additionalProperties": False,
             },
             lambda args: args["a"] + args["b"],
+            requires_approval=False,
         )
     )
     reg.register(
@@ -66,6 +67,7 @@ def build_registry() -> ToolRegistry:
             "Read a note by id.",
             {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]},
             lambda args: NOTES[args["id"]],
+            requires_approval=False,
         )
     )
     reg.register(

@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import hashlib
+import threading
 from dataclasses import dataclass, replace
 
 from llm_tooling_lab.canonical import request_json
-from llm_tooling_lab.types import ModelClient, ModelResponse, Request
+from llm_tooling_lab.types import ModelClient, ModelResponse, ModelTimeout, Request
 
 
 def canonical_key(request: Request) -> str:
@@ -28,20 +29,34 @@ class CacheStats:
 
 class CachingClient:
     """Wraps any ModelClient. Hits return the stored response flagged cached=True, so the cost
-    tracker bills them at zero. Failures are never cached."""
+    tracker bills them at zero. Failures are never cached.
+
+    Safe to share between threads: callers asking the same thing at once make one backend call, and
+    the others wait for it (no longer than their own timeout). Different requests do not wait."""
 
     def __init__(self, inner: ModelClient) -> None:
         self._inner = inner
         self._store: dict[str, ModelResponse] = {}
         self.stats = CacheStats()
+        self._guard = threading.Lock()  # protects the lock table and the counters
+        self._locks: dict[str, threading.Lock] = {}
 
     def complete(self, request: Request, *, timeout: float) -> ModelResponse:
         key = canonical_key(request)
-        stored = self._store.get(key)
-        if stored is not None:
-            self.stats.hits += 1
-            return replace(stored, cached=True)
-        response = self._inner.complete(request, timeout=timeout)
-        self._store[key] = response
-        self.stats.misses += 1
-        return response
+        with self._guard:
+            lock = self._locks.setdefault(key, threading.Lock())
+        if not lock.acquire(timeout=timeout):
+            raise ModelTimeout(f"timed out after {timeout}s waiting for the same request in flight")
+        try:
+            stored = self._store.get(key)
+            if stored is not None:
+                with self._guard:
+                    self.stats.hits += 1
+                return replace(stored, cached=True)
+            response = self._inner.complete(request, timeout=timeout)
+            self._store[key] = response
+            with self._guard:
+                self.stats.misses += 1
+            return response
+        finally:
+            lock.release()
